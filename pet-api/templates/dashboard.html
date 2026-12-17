@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>即時統計｜養寵人生闖關</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: 'Microsoft JhengHei', 'PingFang TC', sans-serif; background: #f1f5f9; color: #0f172a; }
+        header { background: #0f172a; color: #fff; padding: 16px 22px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+        header h1 { margin: 0; font-size: 1.3rem; }
+        header .meta { font-size: 0.9rem; color: #cbd5e1; }
+        header a { color: #0f172a; background: #facc15; padding: 8px 14px; border-radius: 10px; font-weight: 900; text-decoration: none; }
+        main { max-width: 1100px; margin: 0 auto; padding: 18px; }
+        .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .card { background: #fff; border-radius: 14px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+        .card .k { font-size: 0.85rem; color: #64748b; }
+        .card .v { font-size: 1.9rem; font-weight: 900; margin-top: 4px; }
+        section { background: #fff; border-radius: 14px; padding: 16px 18px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+        section h2 { margin: 0 0 12px; font-size: 1.1rem; }
+        .bar-row { display: grid; grid-template-columns: 170px 1fr 70px; gap: 10px; align-items: center; margin: 6px 0; font-size: 0.92rem; }
+        .bar { height: 18px; background: #e2e8f0; border-radius: 9px; overflow: hidden; }
+        .bar > i { display: block; height: 100%; background: #6366f1; border-radius: 9px; }
+        .bar.risk > i { background: linear-gradient(90deg, #22c55e, #f59e0b, #ef4444); }
+        table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+        th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+        th { color: #475569; font-weight: 700; }
+        .q { margin: 14px 0; padding-top: 10px; border-top: 1px solid #e2e8f0; }
+        .q h3 { margin: 0 0 6px; font-size: 0.98rem; }
+        .q .sub { color: #64748b; font-size: 0.85rem; margin-bottom: 6px; }
+        .tag { display: inline-block; background: #ede9fe; color: #5b21b6; border-radius: 8px; padding: 1px 8px; font-size: 0.8rem; margin-left: 6px; }
+        .note { color: #64748b; font-size: 0.85rem; }
+        .empty { color: #64748b; padding: 20px 0; }
+        @media (max-width: 600px) { .bar-row { grid-template-columns: 110px 1fr 56px; } }
+    </style>
+</head>
+<body>
+<header>
+    <div>
+        <h1>養寵人生闖關｜即時統計</h1>
+        <div class="meta" id="meta">讀取中…</div>
+    </div>
+    <a id="csv" href="#">下載 CSV</a>
+</header>
+<main>
+    <div class="cards" id="cards"></div>
+    <section>
+        <h2>照顧中斷風險分佈</h2>
+        <div id="bands"></div>
+    </section>
+    <section>
+        <h2>各關平均分數（0～2 分，越高風險越高）</h2>
+        <div id="levels"></div>
+    </section>
+    <section>
+        <h2>研究假設（探索性相關分析）</h2>
+        <table id="hyp"></table>
+        <p class="note" id="note"></p>
+    </section>
+    <section>
+        <h2>分組比較：居住環境</h2>
+        <table id="housing"></table>
+    </section>
+    <section>
+        <h2>每一題的選項分佈</h2>
+        <div id="questions"></div>
+    </section>
+</main>
+<script>
+    const KEY = {{ key|tojson }};
+    document.getElementById("csv").href = "api/export.csv?key=" + encodeURIComponent(KEY);
+
+    const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const bar = (label, value, max, text, cls = "") =>
+        `<div class="bar-row"><div>${esc(label)}</div><div class="bar ${cls}"><i style="width:${max ? Math.max(2, value / max * 100) : 0}%"></i></div><div>${esc(text)}</div></div>`;
+
+    async function load() {
+        const res = await fetch("api/stats");
+        const d = await res.json();
+        const s = d.summary;
+        document.getElementById("meta").textContent =
+            `共 ${s.n} 人作答｜最後一筆：${s.last_at || "—"}｜每 10 秒自動更新`;
+        document.getElementById("cards").innerHTML = [
+            ["作答人數", s.n],
+            ["平均照顧中斷風險", s.avg_risk == null ? "—" : s.avg_risk + "%"],
+            ["最低／最高", s.n ? `${s.min_risk}%／${s.max_risk}%` : "—"],
+            ["平均寵物心情", s.avg_mood ?? "—"]
+        ].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("");
+
+        const total = s.n || 0;
+        document.getElementById("bands").innerHTML = total ? [
+            ["0～33% 風險較低", s.low], ["34～66% 中等", s.mid], ["67～100% 偏高", s.high]
+        ].map(([k, v]) => bar(k, v || 0, total, `${v || 0} 人`, "risk")).join("") : '<div class="empty">還沒有資料</div>';
+
+        document.getElementById("levels").innerHTML = d.by_level.length
+            ? d.by_level.map(l => bar(`第 ${l.level} 關 ${l.category}`, l.avg_score, 2, l.avg_score)).join("")
+            : '<div class="empty">還沒有資料</div>';
+
+        document.getElementById("hyp").innerHTML = "<tr><th>假設</th><th>內容</th><th>相關係數 r</th><th>人數</th></tr>" +
+            d.hypotheses.map(h => `<tr><td>${h.id}</td><td>${esc(h.desc)}</td><td><b>${h.r == null ? "資料不足" : h.r}</b></td><td>${h.n}</td></tr>`).join("");
+        document.getElementById("note").textContent = d.note;
+
+        document.getElementById("housing").innerHTML = "<tr><th>居住環境</th><th>人數</th><th>平均風險</th></tr>" +
+            d.by_housing.map(h => `<tr><td>${esc(h.housing)}</td><td>${h.n}</td><td>${h.avg_risk ?? "—"}%</td></tr>`).join("");
+
+        document.getElementById("questions").innerHTML = d.questions.map(q => {
+            const n = q.options.reduce((a, o) => a + o.count, 0);
+            return `<div class="q"><h3>${esc(q.code)} ${esc(q.label)}${q.construct ? `<span class="tag">${esc(q.construct)}</span>` : ""}</h3>
+                <div class="sub">第 ${q.level} 關｜${esc(q.question)}｜平均 ${q.avg_score ?? "—"} 分</div>
+                ${q.options.map(o => bar(`${o.letter}. ${o.text}`, o.count, n, n ? `${Math.round(o.count / n * 100)}%` : "0%")).join("")}</div>`;
+        }).join("");
+    }
+    load();
+    setInterval(load, 10000);
+</script>
+</body>
+</html>
